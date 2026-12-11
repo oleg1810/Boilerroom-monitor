@@ -1,0 +1,198 @@
+# Board: 4D Systems GEN4-ESP32 16MB (ESP32S3-R8N16)
+
+esphome:
+  name: monitor
+  friendly_name: Monitor
+
+esp32:
+  variant: esp32s3
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+substitutions:
+  prio_ax3000t: "10"
+  prio_miwifi: "10"
+  prio_mir3g: "10"
+  prio_tplink841: "10"
+
+packages:
+  wifi_config: !include ../common/wifi_global.yaml
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+captive_portal:
+
+web_server:
+  port: 80
+
+# I2S microphone ZTS6631
+i2s_audio:
+  i2s_lrclk_pin: GPIO6
+  i2s_bclk_pin: GPIO5
+
+microphone:
+  - platform: i2s_audio
+    id: external_mic
+    adc_type: external
+    i2s_din_pin: GPIO4
+    channel: right
+    sample_rate: 16000
+    bits_per_sample: 32bit
+
+# I2C: AHT20 + BMP280
+i2c:
+  sda: GPIO12
+  scl: GPIO11
+  scan: true
+
+# UART: Winsen ZE15-CO
+uart:
+  id: ze15_uart
+  tx_pin: GPIO16
+  rx_pin: GPIO17
+  baud_rate: 9600
+  data_bits: 8
+  parity: NONE
+  stop_bits: 1
+
+sensor:
+  # Microphone sound level
+  - platform: sound_level
+    microphone: external_mic
+    passive: false
+    measurement_duration: 1s
+    peak:
+      name: "Microphone Peak"
+    rms:
+      name: "Microphone Average"
+
+  # AHT20 temperature and humidity
+  - platform: aht10
+    variant: AHT20
+    temperature:
+      name: "BoilerRoom Temperature"
+    humidity:
+      name: "BoilerRoom Humidity"
+    update_interval: 60s
+
+  # BMP280 pressure
+  - platform: bmp280_i2c
+    address: 0x77
+    pressure:
+      name: "BoilerRoom Pressure"
+      filters:
+        - multiply: 0.750062
+        - offset: -1.2
+    update_interval: 60s
+
+  # ZE15-CO concentration
+  - platform: template
+    name: "Carbon Monoxide Stable2"
+    id: co_level_stable2
+    unit_of_measurement: "ppm"
+    accuracy_decimals: 1
+    update_interval: never
+
+  # MP-4 analog output (AO)
+  - platform: adc
+    pin: GPIO13
+    name: "Methane AO"
+    id: methane_ao
+    attenuation: 12db
+    update_interval: 1s
+    filters:
+      - multiply: 3.0
+
+  # Wi-Fi signal
+  - platform: wifi_signal
+    name: "WiFi MONITOR"
+    id: wifi_monitor
+    update_interval: 60s
+
+binary_sensor:
+  # MP-4 DO: Schottky diode, GPIO pull-up
+  - platform: gpio
+    name: "Methane DO"
+    device_class: gas
+    pin:
+      number: GPIO14
+      inverted: true
+      mode:
+        input: true
+        pullup: true
+    filters:
+      - lambda: 'if (millis() < 180000) return false; return x;'
+      - delayed_on: 2s
+      - delayed_off: 10s
+
+  # 230V optocoupler: active LOW
+  - platform: gpio
+    pin:
+      number: GPIO7
+      inverted: true
+      mode:
+        input: true
+    name: "Mains 230V Present"
+    filters:
+      - delayed_on: 100ms
+      - delayed_off: 100ms
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          static uint8_t frame[9];
+          static uint8_t pos = 0;
+
+          while (id(ze15_uart).available()) {
+            uint8_t b;
+            if (!id(ze15_uart).read_byte(&b))
+              break;
+
+            if (pos == 0) {
+              if (b != 0xFF)
+                continue;
+              frame[pos++] = b;
+              continue;
+            }
+
+            frame[pos++] = b;
+
+            if (pos == 9) {
+              pos = 0;
+
+              if (frame[1] != 0x04)
+                continue;
+
+              uint8_t sum = 0x04;
+              for (int i = 2; i <= 7; i++)
+                sum += frame[i];
+
+              sum = (~sum) + 1;
+
+              if (sum != frame[8])
+                continue;
+
+              uint16_t raw =
+                ((uint16_t)frame[4] << 8) | frame[5];
+
+              float ppm = raw;
+
+              if (frame[3] == 1)
+                ppm /= 10.0f;
+              else if (frame[3] == 2)
+                ppm /= 100.0f;
+
+              id(co_level_stable2).publish_state(ppm);
+            }
+          }
+
+button:
+  - platform: restart
+    name: "Z-Restart MONITOR"

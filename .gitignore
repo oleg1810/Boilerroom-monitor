@@ -1,0 +1,7 @@
+# Secrets and local configuration
+**/secrets.yaml
+common/wifi_global.yaml
+
+# ESPHome generated/build files
+.esphome/
+build/

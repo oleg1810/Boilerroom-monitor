@@ -1,0 +1,15 @@
+# Copy to common/wifi_global.yaml and adapt to your existing ESPHome Wi-Fi setup.
+# Keep real credentials out of version control.
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+  # Optional fallback access point. Set a strong password in secrets.yaml
+  # if you enable this block.
+  # ap:
+  #   ssid: "Monitor Fallback"
+  #   password: !secret fallback_ap_password
+
+# Optional substitutions used by the user's local Wi-Fi prioritization package.
+# Keep these only if the corresponding logic exists in your local configuration.

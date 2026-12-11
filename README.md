@@ -26,6 +26,7 @@ The current YAML assigns I²C to SDA=GPIO12 and SCL=GPIO11, and ZE15-CO UART to 
 - `common/wifi_global.yaml.example` — example Wi-Fi package included by the node.
 - `docs/wiring.md` — connection notes and electrical interfaces.
 - `docs/sensors.md` — sensor behavior and interpretation.
+- `docs/gen4-esp32-board.md` — GEN4-ESP32 pin reference and photos.
 
 ## Installation
 
